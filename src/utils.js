@@ -121,13 +121,19 @@ export function buildPeriod(timeframeId, offset = 0, now = new Date()) {
   }
 
   let label
+  let shortLabel
   if (tf.months === 12) {
     label = String(start.getFullYear())
+    shortLabel = label
   } else {
     label = `${MONTHS_SHORT[start.getMonth()]} – ${MONTHS_SHORT[end.getMonth()]} ${end.getFullYear()}`
+    shortLabel =
+      tf.months === 6
+        ? `H${start.getMonth() < 6 ? 1 : 2} ${start.getFullYear()}`
+        : `Q${Math.floor(start.getMonth() / 3) + 1} ${start.getFullYear()}`
   }
 
-  return { tf, start, end, columns, label }
+  return { tf, start, end, columns, label, shortLabel }
 }
 
 /**

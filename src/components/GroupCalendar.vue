@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import {
   WEEKDAY_LETTERS,
@@ -14,16 +14,35 @@ const props = defineProps({
   period: { type: Object, required: true },
   months: { type: Array, required: true },
   entries: { type: Object, required: true },
+  dragging: { type: Boolean, default: false },
+  dropPosition: { type: String, default: null },
 })
 
-const emit = defineEmits(['pick', 'edit'])
+const emit = defineEmits([
+  'pick',
+  'edit',
+  'drag-start',
+  'drag-over',
+  'drop',
+  'drag-end',
+  'move',
+])
 
 const hover = ref(null)
+const cardEl = ref(null)
+const scrollEl = ref(null)
+const todayKey = toKey(new Date())
 
-const habitsLabel = computed(() => {
-  const count = props.group.habits.length
-  return `${count} ${count === 1 ? 'habit' : 'habits'}`
-})
+function scrollToLatest() {
+  nextTick(() => {
+    const el = scrollEl.value
+    if (!el) return
+    el.scrollLeft = el.scrollWidth
+  })
+}
+
+onMounted(scrollToLatest)
+watch(() => props.period, scrollToLatest)
 
 const cells = computed(() => {
   const list = []
@@ -42,6 +61,7 @@ const cells = computed(() => {
         weekIndex,
         dayIndex,
         inRange,
+        isToday: inRange && key === todayKey,
         habits,
         fill: inRange && colors.length ? stripeFill(colors) : null,
       })
@@ -108,6 +128,49 @@ function onClick(event, cell) {
   })
 }
 
+/* ------------------------------------------------------------ reordering --- */
+
+function onDragStart(event) {
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', props.group.id)
+  if (cardEl.value) {
+    event.dataTransfer.setDragImage(cardEl.value, 28, 24)
+  }
+  emit('drag-start', props.group)
+}
+
+function onDragOver(event) {
+  if (props.dragging) return
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  const rect = cardEl.value.getBoundingClientRect()
+  const position =
+    event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  if (props.dropPosition === position) return
+  emit('drag-over', { group: props.group, position })
+}
+
+function onDrop(event) {
+  const rect = cardEl.value.getBoundingClientRect()
+  emit('drop', {
+    group: props.group,
+    position: event.clientY < rect.top + rect.height / 2 ? 'before' : 'after',
+  })
+}
+
+function onDragEnd() {
+  emit('drag-end')
+}
+
+function onHandleKeydown(event) {
+  if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    emit('move', { group: props.group, delta: -1 })
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    emit('move', { group: props.group, delta: 1 })
+  }
+}
+
 const tipStyle = computed(() => {
   if (!hover.value) return {}
   const padding = 130
@@ -126,11 +189,33 @@ const tipStyle = computed(() => {
 </script>
 
 <template>
-  <article class="group-card">
+  <article
+    ref="cardEl"
+    class="group-card"
+    :class="{
+      dragging,
+      'drop-before': dropPosition === 'before',
+      'drop-after': dropPosition === 'after',
+    }"
+    @dragover.prevent="onDragOver"
+    @drop.prevent="onDrop"
+  >
     <header class="group-head">
       <div class="group-heading">
         <div class="group-title-row">
           <h2 class="group-title" :title="group.title">{{ group.title }}</h2>
+          <button
+            class="drag-handle"
+            type="button"
+            draggable="true"
+            title="Drag to reorder group"
+            aria-label="Drag to reorder group. Use Up and Down arrow keys to move."
+            @dragstart="onDragStart"
+            @dragend="onDragEnd"
+            @keydown="onHandleKeydown"
+          >
+            <Icon name="grip" :size="14" />
+          </button>
           <button
             class="icon-btn edit-btn"
             type="button"
@@ -141,12 +226,11 @@ const tipStyle = computed(() => {
             <Icon name="pencil" :size="14" />
           </button>
         </div>
-        <p class="group-sub">{{ habitsLabel }}</p>
       </div>
       <span class="group-stat">{{ totalLabel }}</span>
     </header>
 
-    <div class="calendar-scroll">
+    <div ref="scrollEl" class="calendar-scroll">
       <div class="calendar" :style="calendarStyle">
         <span
           v-for="segment in months"
@@ -173,7 +257,11 @@ const tipStyle = computed(() => {
           v-for="cell in cells"
           :key="cell.key"
           class="day-cell"
-          :class="{ outside: !cell.inRange, logged: cell.habits.length }"
+          :class="{
+            outside: !cell.inRange,
+            logged: cell.habits.length,
+            today: cell.isToday,
+          }"
           :style="cellStyle(cell)"
           @pointermove="onMove($event, cell)"
           @pointerleave="onLeave"

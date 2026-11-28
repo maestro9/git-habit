@@ -1,20 +1,18 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
-import { TIMEFRAMES } from '../utils'
 
 defineProps({
-  timeframe: { type: String, required: true },
   periodLabel: { type: String, required: true },
+  shortLabel: { type: String, default: '' },
   offset: { type: Number, default: 0 },
   theme: { type: String, required: true },
 })
 
 const emit = defineEmits([
-  'update:timeframe',
+  'cycle-timeframe',
   'prev',
   'next',
-  'today',
   'new-group',
   'export',
   'import',
@@ -24,10 +22,6 @@ const emit = defineEmits([
 const dataOpen = ref(false)
 const dataWrap = ref(null)
 const fileInput = ref(null)
-
-function onTimeframeChange(event) {
-  emit('update:timeframe', event.target.value)
-}
 
 function toggleData() {
   dataOpen.value = !dataOpen.value
@@ -92,17 +86,6 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="controls">
-        <select
-          class="select"
-          :value="timeframe"
-          aria-label="Timeframe"
-          @change="onTimeframeChange"
-        >
-          <option v-for="item in TIMEFRAMES" :key="item.id" :value="item.id">
-            {{ item.label }}
-          </option>
-        </select>
-
         <div class="period" role="group" aria-label="Period">
           <button
             class="icon-btn"
@@ -117,10 +100,15 @@ onBeforeUnmount(() => {
             class="period-label"
             :class="{ shifted: offset !== 0 }"
             type="button"
-            :title="offset === 0 ? 'Current period' : 'Jump back to today'"
-            @click="emit('today')"
+            :title="
+              offset === 0
+                ? 'Switch timeframe: Year → 6 months → 3 months'
+                : 'Switch timeframe and jump back to today'
+            "
+            @click="emit('cycle-timeframe')"
           >
-            {{ periodLabel }}
+            <span class="period-long">{{ periodLabel }}</span>
+            <span class="period-short">{{ shortLabel }}</span>
           </button>
           <button
             class="icon-btn"

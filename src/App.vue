@@ -8,6 +8,7 @@ import Icon from './components/Icon.vue'
 import {
   exportData,
   importData,
+  moveGroup,
   readImportFile,
   removeGroup,
   saveGroup,
@@ -29,6 +30,7 @@ const offset = ref(0)
 const period = computed(() => buildPeriod(timeframe.value, offset.value))
 const months = computed(() => buildMonthSegments(period.value))
 const label = computed(() => period.value.label)
+const shortLabel = computed(() => period.value.shortLabel)
 
 function changeTimeframe(id) {
   timeframe.value = id
@@ -36,13 +38,13 @@ function changeTimeframe(id) {
   closePopover()
 }
 
-function stepPeriod(delta) {
-  offset.value += delta
-  closePopover()
+function cycleTimeframe() {
+  const next = { year: '6m', '6m': '3m', '3m': 'year' }
+  changeTimeframe(next[timeframe.value] || 'year')
 }
 
-function goToday() {
-  offset.value = 0
+function stepPeriod(delta) {
+  offset.value += delta
   closePopover()
 }
 
@@ -118,6 +120,58 @@ watch(popover, (value) => {
   if (value && !popoverGroup.value) popover.value = null
 })
 
+/* --------------------------------------------------------------- reorder --- */
+
+const draggingId = ref(null)
+const dragOver = ref(null)
+
+function onGroupDragStart(group) {
+  closePopover()
+  draggingId.value = group.id
+  dragOver.value = null
+  document.body.classList.add('is-dragging-groups')
+}
+
+function onGroupDragOver({ group, position }) {
+  if (!draggingId.value || group.id === draggingId.value) {
+    dragOver.value = null
+    return
+  }
+  dragOver.value = { groupId: group.id, position }
+}
+
+function onGroupDrop({ group, position }) {
+  const draggedId = draggingId.value
+  if (!draggedId || group.id === draggedId) {
+    clearGroupDrag()
+    return
+  }
+
+  const from = store.groups.findIndex((item) => item.id === draggedId)
+  const target = store.groups.findIndex((item) => item.id === group.id)
+  if (from < 0 || target < 0) {
+    clearGroupDrag()
+    return
+  }
+
+  let insert = target + (position === 'after' ? 1 : 0)
+  if (from < insert) insert -= 1
+  moveGroup(draggedId, insert)
+  clearGroupDrag()
+}
+
+function onGroupMove({ group, delta }) {
+  const index = store.groups.findIndex((item) => item.id === group.id)
+  if (index < 0) return
+  moveGroup(group.id, index + delta)
+}
+
+function clearGroupDrag() {
+  draggingId.value = null
+  dragOver.value = null
+  document.body.classList.remove('is-dragging-groups')
+}
+
 /* ----------------------------------------------------------------- dialog --- */
 
 const dialog = ref(null)
@@ -187,20 +241,22 @@ function showToast(message, tone = 'ok') {
   }, 2800)
 }
 
-onBeforeUnmount(() => clearTimeout(toastTimer))
+onBeforeUnmount(() => {
+  clearTimeout(toastTimer)
+  document.body.classList.remove('is-dragging-groups')
+})
 </script>
 
 <template>
   <div class="app">
     <SettingsBar
-      :timeframe="timeframe"
       :period-label="label"
+      :short-label="shortLabel"
       :offset="offset"
       :theme="theme"
-      @update:timeframe="changeTimeframe"
+      @cycle-timeframe="cycleTimeframe"
       @prev="stepPeriod(-1)"
       @next="stepPeriod(1)"
-      @today="goToday"
       @new-group="openCreate"
       @export="onExport"
       @import="onImport"
@@ -216,8 +272,17 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
           :period="period"
           :months="months"
           :entries="store.entries"
+          :dragging="draggingId === group.id"
+          :drop-position="
+            dragOver && dragOver.groupId === group.id ? dragOver.position : null
+          "
           @pick="onPick"
           @edit="openEdit"
+          @drag-start="onGroupDragStart"
+          @drag-over="onGroupDragOver"
+          @drop="onGroupDrop"
+          @drag-end="clearGroupDrag"
+          @move="onGroupMove"
         />
       </div>
 

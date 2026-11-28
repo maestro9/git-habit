@@ -202,6 +202,18 @@ export function removeGroup(groupId) {
   store.groups = store.groups.filter((item) => item.id !== groupId)
 }
 
+export function moveGroup(groupId, targetIndex) {
+  const from = store.groups.findIndex((group) => group.id === groupId)
+  if (from < 0) return
+
+  const next = [...store.groups]
+  const [group] = next.splice(from, 1)
+  const index = Math.max(0, Math.min(targetIndex, next.length))
+  next.splice(index, 0, group)
+
+  if (index !== from) store.groups = next
+}
+
 /* ------------------------------------------------------------ import/export --- */
 
 export function exportData() {
